@@ -1,0 +1,15 @@
+{
+  "name": "ld-team-approvals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LaunchDarkly custom approvals service that approves rule changes when the requester is in the rule's team.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/server.mjs"
+  },
+  "license": "Apache-2.0"
+}
