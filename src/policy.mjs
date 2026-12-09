@@ -119,6 +119,17 @@ export function memberHasTeam(memberTeams, team) {
 }
 
 /**
+ * The first of the member's teams that is on the always-approve list, or
+ * undefined. Matches on team key only, ignoring case: a key cannot be changed
+ * after the team is created, whereas a name can be edited.
+ */
+export function alwaysApproveTeamOf(memberTeams, alwaysApproveTeams) {
+  const allowed = new Set((alwaysApproveTeams ?? []).map((key) => String(key).trim().toLowerCase()).filter(Boolean));
+  if (allowed.size === 0) return undefined;
+  return (memberTeams ?? []).map((t) => t.key).find((key) => allowed.has(String(key ?? '').trim().toLowerCase()));
+}
+
+/**
  * Final decision. `nonRuleChangePolicy` is 'decline' or 'approve' and covers
  * instructions that do not target a rule.
  */

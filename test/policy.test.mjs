@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyseInstructions, decide, resolveRequirements, slug, teamForRule } from '../src/policy.mjs';
+import { alwaysApproveTeamOf, analyseInstructions, decide, resolveRequirements, slug, teamForRule } from '../src/policy.mjs';
 
 const config = { teamSuffix: '-owners', nonRuleChangePolicy: 'decline' };
 const rules = [
@@ -115,4 +115,14 @@ test('team suffix examples from the README', () => {
     assert.equal(teamForRule('victoria', suffix), victoria);
     assert.equal(teamForRule('New South Wales', suffix), nsw);
   }
+});
+
+test('always-approve teams match on team key only, ignoring case', () => {
+  const allowed = ['incident-management', 'Release-Management'];
+  assert.equal(alwaysApproveTeamOf([{ key: 'victoria-owners' }, { key: 'release-management', name: 'RM' }], allowed), 'release-management');
+  assert.equal(alwaysApproveTeamOf([{ key: 'Incident-Management' }], allowed), 'Incident-Management');
+  assert.equal(alwaysApproveTeamOf([{ key: 'team-9', name: 'incident-management' }], allowed), undefined, 'a matching name is not enough');
+  assert.equal(alwaysApproveTeamOf([{ key: 'incident' }], allowed), undefined);
+  assert.equal(alwaysApproveTeamOf([{ key: 'incident-management' }], []), undefined);
+  assert.equal(alwaysApproveTeamOf(undefined, allowed), undefined);
 });

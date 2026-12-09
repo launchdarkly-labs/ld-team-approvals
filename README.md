@@ -2,7 +2,17 @@
 
 A stateless approval service for LaunchDarkly's [Custom approvals](https://launchdarkly.com/docs/integrations/custom-approvals) integration.
 
-> **LaunchDarkly Labs.** This is a sample project, not an official LaunchDarkly product. It is provided as-is, without support or a service level. Review and test it against your own requirements before relying on it to gate changes.
+> [!WARNING]
+> **Proof of concept. Not officially supported by LaunchDarkly.**
+>
+> This project demonstrates what the Custom approvals integration can do. It is not a LaunchDarkly product, and it is not covered by LaunchDarkly Support, any service level agreement, or your LaunchDarkly contract.
+>
+> - It is provided as-is under the [Apache 2.0 license](LICENSE), with no warranty.
+> - It has not been through LaunchDarkly's security review, load testing or production hardening.
+> - It may change or be removed without notice, and issues and pull requests may not get a response.
+> - If you run it in production, you do so at your own risk. You are responsible for reviewing the code, testing it against your own requirements, securing and operating it, and for any change it approves or declines.
+>
+> See [Limitations](#limitations) for the known gaps.
 
 It approves a flag change when the person who requested it belongs to the team that owns each targeting rule the change touches. The owning team is the rule's name plus a suffix: a change to the rule named `victoria` needs the requester to be in the team `victoria-owners`.
 
@@ -25,6 +35,7 @@ Then:
 | Change touches several rules | Requester is in all of the teams |
 | Rule has no name | Declined, because no owning team can be worked out |
 | Anything that is not a rule change (toggle, default rule, individual targets, segments, experiments) | Declined by default. Set `NON_RULE_CHANGE_POLICY=approve` to allow |
+| Requester is in a team listed in `ALWAYS_APPROVE_TEAMS` | Approved, whatever the change |
 
 Names are compared in lower case with spaces and punctuation turned into hyphens, so the rule `New South Wales` needs `new-south-wales-owners`. A team matches on either its key or its name.
 
@@ -42,6 +53,7 @@ The service follows LaunchDarkly's rate limit response headers. It never sends a
 | `LD_API_TOKEN` | yes | LaunchDarkly API access token with read access (Reader role is enough). |
 | `TEAM_SUFFIX` | no | Appended to the rule name to get the team. Default `-owners`. See [Choosing the team suffix](#choosing-the-team-suffix). |
 | `NON_RULE_CHANGE_POLICY` | no | `decline` (default) or `approve`. |
+| `ALWAYS_APPROVE_TEAMS` | no | Comma-separated LaunchDarkly team keys whose members are approved for any change. Empty by default. See [Teams that can always approve](#teams-that-can-always-approve). |
 | `LD_BASE_URL` | no | Default `https://app.launchdarkly.com`. Set for EU or federal instances. |
 | `PORT` | no | Port for the standalone server. Default `8080`. |
 
@@ -60,6 +72,22 @@ The service follows LaunchDarkly's rate limit response headers. It never sends a
 The suffix is normalised the same way as rule and team names, so `-Owners`, ` owners` and `-owners` behave the same. Include the leading hyphen: `owners` without it gives `victoriaowners`.
 
 One suffix applies to the whole service. To use different suffixes for different environments or projects, run one instance per suffix and point each LaunchDarkly integration configuration at its own instance.
+
+### Teams that can always approve
+
+`ALWAYS_APPROVE_TEAMS` lists teams whose members are approved for any change, whichever rule it touches. Use it for groups that need to act across every area, for example:
+
+```sh
+ALWAYS_APPROVE_TEAMS=incident-management,release-management,group-management
+```
+
+- Give the LaunchDarkly **team key**, not the team name. The key is shown on the team's page and in its URL. Keys are compared ignoring case. A team whose name matches but whose key does not is not accepted, because a name can be edited after the team is created and a key cannot.
+- A member of any one of the listed teams is enough.
+- It covers everything: rules owned by other teams, rules with no name, and changes that are not rule changes (toggles, the default rule, individual targets, segments and experiments), even when `NON_RULE_CHANGE_POLICY` is `decline`.
+- Requests made with a service token are not covered, because a service token has no team membership.
+- The decision log records which team allowed the change, as `alwaysApproveTeam`.
+
+Membership of these teams is a broad permission. Keep the list short and control who can add members to those teams in LaunchDarkly.
 
 ## Run it
 
@@ -131,6 +159,8 @@ No list of rules or teams is configured in the service. A new rule and its team 
 
 ## Limitations
 
+This is a proof of concept. Known gaps:
+
 - The service checks the person who requested the change. It does not involve a second reviewer.
 - Requests made with a service token are always declined when they touch a rule.
 - Custom approvals cannot be used in an environment that uses workflows or the ServiceNow integration.
@@ -141,6 +171,10 @@ No list of rules or teams is configured in the service. A new rule and its team 
 
 Keep `APPROVAL_API_KEY` and `LD_API_TOKEN` in your platform's secret store, and give the LaunchDarkly token read access only. To report a security issue, email security@launchdarkly.com rather than opening a public issue.
 
+## Support
+
+There is none. This project is not maintained or supported by LaunchDarkly Support, so please do not raise support tickets about it. You can open an issue in this repository, with no guarantee of a response.
+
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](LICENSE). The software is provided "as is", without warranties or conditions of any kind.
