@@ -12,7 +12,7 @@
 //   GET  /approvals?approvalID={id}     "Review in ..." page linked from LaunchDarkly
 
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { analyseInstructions, decide, needsFlagRules, resolveRequirements } from './policy.mjs';
+import { alwaysApproveTeamOf, analyseInstructions, decide, needsFlagRules, resolveRequirements } from './policy.mjs';
 import { createLdClient, LdRateLimitError } from './launchdarkly.mjs';
 
 const PENDING_DISPLAY = 'Pending team check';
@@ -43,25 +43,50 @@ export function createApp({ ld, config, log = console }) {
       }
 
       const target = resolveTarget(approval, hint);
-      const analysis = target.flagKey
-        ? analyseInstructions(approval.instructions)
-        : { ruleIds: [], newRuleNames: [], unnamedNewRules: 0, allExistingRules: false, otherKinds: [`${target.kind}Change`] };
 
-      let flagRules = [];
-      if (needsFlagRules(analysis)) {
-        if (!target.projectKey || !target.environmentKey) {
-          throw new Error('approval request is missing project or environment key');
-        }
-        flagRules = await ld.getFlagRules(target.projectKey, target.flagKey, target.environmentKey);
-        if (!flagRules) throw new Error(`flag ${target.projectKey}/${target.flagKey} not found`);
-      }
-      const requirements = resolveRequirements(analysis, flagRules, config);
-
-      let decision;
       let member = null;
-      if (requirements.requiredTeams.length > 0 && requirements.problems.length === 0) {
-        member = approval.requestorId ? await ld.getMember(approval.requestorId) : null;
-        if (!member) {
+      let memberLoaded = false;
+      const loadMember = async () => {
+        if (!memberLoaded) {
+          member = approval.requestorId ? await ld.getMember(approval.requestorId) : null;
+          memberLoaded = true;
+        }
+        return member;
+      };
+
+      // Members of an always-approve team may make any change, so nothing
+      // else about the request needs to be looked up.
+      let decision;
+      if (config.alwaysApproveTeams?.length > 0) {
+        const team = alwaysApproveTeamOf((await loadMember())?.teams, config.alwaysApproveTeams);
+        if (team) {
+          decision = {
+            status: 'approved',
+            display: 'Approved by team check',
+            reason: `Requester is a member of ${team}, which may approve any change.`,
+            requiredTeams: [],
+            missingTeams: [],
+            alwaysApproveTeam: team,
+          };
+        }
+      }
+
+      if (!decision) {
+        const analysis = target.flagKey
+          ? analyseInstructions(approval.instructions)
+          : { ruleIds: [], newRuleNames: [], unnamedNewRules: 0, allExistingRules: false, otherKinds: [`${target.kind}Change`] };
+
+        let flagRules = [];
+        if (needsFlagRules(analysis)) {
+          if (!target.projectKey || !target.environmentKey) {
+            throw new Error('approval request is missing project or environment key');
+          }
+          flagRules = await ld.getFlagRules(target.projectKey, target.flagKey, target.environmentKey);
+          if (!flagRules) throw new Error(`flag ${target.projectKey}/${target.flagKey} not found`);
+        }
+        const requirements = resolveRequirements(analysis, flagRules, config);
+
+        if (requirements.requiredTeams.length > 0 && requirements.problems.length === 0 && !(await loadMember())) {
           decision = {
             status: 'declined',
             display: 'Declined by team check',
@@ -70,8 +95,8 @@ export function createApp({ ld, config, log = console }) {
             missingTeams: [],
           };
         }
+        decision ??= decide(requirements, member?.teams, config);
       }
-      decision ??= decide(requirements, member?.teams, config);
 
       if (audit) {
         log.info(JSON.stringify({
@@ -84,6 +109,7 @@ export function createApp({ ld, config, log = console }) {
           memberTeams: member?.teams?.map((t) => t.key),
           requiredTeams: decision.requiredTeams,
           missingTeams: decision.missingTeams,
+          alwaysApproveTeam: decision.alwaysApproveTeam,
           target,
         }));
       }
@@ -241,6 +267,7 @@ export function configFromEnv(env = process.env) {
     ldApiToken: required('LD_API_TOKEN'),
     ldBaseUrl: env.LD_BASE_URL || 'https://app.launchdarkly.com',
     teamSuffix: env.TEAM_SUFFIX ?? '-owners',
+    alwaysApproveTeams: (env.ALWAYS_APPROVE_TEAMS ?? '').split(',').map((key) => key.trim()).filter(Boolean),
     nonRuleChangePolicy,
   };
 }

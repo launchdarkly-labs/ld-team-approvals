@@ -19,7 +19,7 @@ const creationBody = {
 };
 
 /** Fake LaunchDarkly account; fields can be changed between requests. */
-function setup(overrides = {}) {
+function setup(overrides = {}, config = {}) {
   const account = {
     approval: {
       _id: 'abc123',
@@ -37,7 +37,9 @@ function setup(overrides = {}) {
     async getFlagRules(...args) { account.calls.push(`flag:${args.join('/')}`); return account.rules; },
     async getMember(id) { account.calls.push(`member:${id}`); return account.member; },
   };
-  const app = createApp({ ld, log: silent, config: { apiKey: API_KEY, teamSuffix: '-owners', nonRuleChangePolicy: 'decline' } });
+  const logged = [];
+  const log = { info: (line) => logged.push(JSON.parse(line)), error() {} };
+  const app = createApp({ ld, log, config: { apiKey: API_KEY, teamSuffix: '-owners', nonRuleChangePolicy: 'decline', ...config } });
   const call = async (method, path, { body, auth = `Bearer ${API_KEY}`, query } = {}) => {
     const url = new URL(`https://approvals.example${path}`);
     for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
@@ -49,7 +51,7 @@ function setup(overrides = {}) {
     const isJson = response.headers.get('content-type').startsWith('application/json');
     return { status: response.status, body: isJson ? await response.json() : await response.text() };
   };
-  return { account, call };
+  return { account, call, logged };
 }
 
 test('creation approves a rule change by a member of the rule team', async () => {
@@ -223,4 +225,53 @@ test('TEAM_SUFFIX comes from the environment, defaults to -owners, and may be em
   assert.equal(configFromEnv(base).teamSuffix, '-owners');
   assert.equal(configFromEnv({ ...base, TEAM_SUFFIX: '-managers' }).teamSuffix, '-managers');
   assert.equal(configFromEnv({ ...base, TEAM_SUFFIX: '' }).teamSuffix, '');
+});
+
+const ALWAYS = { alwaysApproveTeams: ['incident-management', 'release-management'] };
+
+test('a member of an always-approve team may change a rule owned by another team', async () => {
+  const member = { _id: 'member-1', email: 'sam@example.com', teams: [{ key: 'release-management', name: 'Release Management' }] };
+  const { account, call, logged } = setup({ member }, ALWAYS);
+  const response = await call('POST', '/api/approvals', { body: creationBody });
+  assert.equal(response.body.status.value, 'approved');
+  assert.deepEqual(account.calls, ['approval:abc123', 'member:member-1'], 'the flag is not looked up');
+  assert.equal(logged[0].alwaysApproveTeam, 'release-management');
+  assert.match(logged[0].reason, /release-management, which may approve any change/);
+});
+
+test('an always-approve team also covers changes that are not rule changes', async () => {
+  const member = { _id: 'member-1', email: 'sam@example.com', teams: [{ key: 'incident-management', name: 'IM' }] };
+  const { account, call } = setup({ member }, ALWAYS);
+  account.approval.instructions = [{ kind: 'turnFlagOff' }];
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'approved');
+
+  account.approval.resourceId = 'proj/default:env/production:segment/beta-users';
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'approved');
+});
+
+test('with always-approve teams set, other members still get the normal rule team check', async () => {
+  const { account, call } = setup({}, ALWAYS);
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'approved');
+  assert.deepEqual(account.calls, ['approval:abc123', 'member:member-1', 'flag:default/pricing/production'], 'the member is fetched once');
+
+  account.member.teams = [{ key: 'queensland-owners', name: 'incident-management' }];
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'declined');
+
+  account.approval.instructions = [{ kind: 'turnFlagOff' }];
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'declined');
+});
+
+test('a service token request is not covered by always-approve teams', async () => {
+  const { account, call } = setup({}, ALWAYS);
+  delete account.approval.requestorId;
+  assert.equal((await call('GET', '/api/approvals/abc123/status')).body.status.value, 'declined');
+});
+
+test('ALWAYS_APPROVE_TEAMS is a comma-separated list of team keys and is empty by default', () => {
+  const base = { APPROVAL_API_KEY: 'k', LD_API_TOKEN: 't' };
+  assert.deepEqual(configFromEnv(base).alwaysApproveTeams, []);
+  assert.deepEqual(
+    configFromEnv({ ...base, ALWAYS_APPROVE_TEAMS: 'incident-management, release-management ,,group-management' }).alwaysApproveTeams,
+    ['incident-management', 'release-management', 'group-management'],
+  );
 });
