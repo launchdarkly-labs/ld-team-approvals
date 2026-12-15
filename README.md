@@ -1,6 +1,6 @@
 # ld-team-approvals
 
-A stateless approval service for LaunchDarkly's [Custom approvals](https://launchdarkly.com/docs/integrations/custom-approvals) integration.
+A stateless approval service for LaunchDarkly's [Custom approvals](https://launchdarkly.com/docs/integrations/custom-approvals?utm_source=github&utm_medium=sample_repo&utm_campaign=devrel&utm_term=growth&utm_content=ld_team_approvals) integration.
 
 > [!WARNING]
 > **Proof of concept. Not officially supported by LaunchDarkly.**
@@ -122,7 +122,7 @@ On every host the endpoint must be reachable from LaunchDarkly over HTTPS; the s
 1. In **Organization settings > Integrations**, add a **Custom approvals** configuration. Set **API Token** to the `APPROVAL_API_KEY` value and **Custom approval service base URL** to the service URL with no trailing slash.
 2. In **Approval settings**, edit the environment and change **Approval system** to that configuration.
 
-See [Adding a custom approvals integration configuration](https://launchdarkly.com/docs/integrations/custom-approvals/add-integration-config) and [Configuring environments](https://launchdarkly.com/docs/integrations/custom-approvals/configure-environments).
+See [Adding a custom approvals integration configuration](https://launchdarkly.com/docs/integrations/custom-approvals/add-integration-config?utm_source=github&utm_medium=sample_repo&utm_campaign=devrel&utm_term=growth&utm_content=ld_team_approvals) and [Configuring environments](https://launchdarkly.com/docs/integrations/custom-approvals/configure-environments?utm_source=github&utm_medium=sample_repo&utm_campaign=devrel&utm_term=growth&utm_content=ld_team_approvals).
 
 ## Endpoints
 
